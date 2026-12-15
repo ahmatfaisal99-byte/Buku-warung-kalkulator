@@ -76,6 +76,98 @@
       animation: fadeIn 0.18s ease-out forwards;
     }
   </style>
+
+  <!-- Firebase Realtime Database SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
+    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyB0nSssv1hqfiObRm1rO4NzcsUhlQx2xX4",
+      authDomain: "kalkulator-76368.firebaseapp.com",
+      databaseURL: "https://kalkulator-76368-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "kalkulator-76368",
+      storageBucket: "kalkulator-76368.firebasestorage.app",
+      messagingSenderId: "1078338844817",
+      appId: "1:1078338844817:web:c38fd96aaeb8e64f002730",
+      measurementId: "G-T0E17XQQ9N"
+    };
+
+    let db = null;
+    let ziyyahRef = null;
+    let isApplyingRemote = false;
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      try {
+        getAnalytics(app);
+      } catch (analyticsErr) {
+        console.warn("Analytics dilewati:", analyticsErr);
+      }
+      db = getDatabase(app);
+      // Path terpisah agar tidak bentrok dengan struktur data aplikasi catatan sebelumnya
+      ziyyahRef = ref(db, "ziyyahkas_toko/utama");
+    } catch (err) {
+      console.error("Gagal inisialisasi Firebase:", err);
+      if (typeof window.setCloudStatus === "function") {
+        window.setCloudStatus("error", "Config Error");
+      }
+    }
+
+    window.saveZiyyahToRealtimeDB = function(stateObj) {
+      if (!ziyyahRef || isApplyingRemote) return;
+      if (typeof window.setCloudStatus === "function") {
+        window.setCloudStatus("syncing", "Menyimpan...");
+      }
+      const cleanPayload = JSON.parse(JSON.stringify(stateObj));
+      set(ziyyahRef, cleanPayload)
+        .then(() => {
+          if (typeof window.setCloudStatus === "function") {
+            window.setCloudStatus("online", "Cloud Aktif");
+          }
+        })
+        .catch((err) => {
+          console.error("Gagal simpan ke Realtime Database:", err);
+          if (typeof window.setCloudStatus === "function") {
+            window.setCloudStatus("error", "Gagal Cloud");
+          }
+        });
+    };
+
+    window.listenZiyyahRealtimeDB = function(onRemoteData) {
+      if (!ziyyahRef) return;
+      onValue(ziyyahRef, (snapshot) => {
+        if (!snapshot.exists()) {
+          if (typeof window.setCloudStatus === "function") {
+            window.setCloudStatus("online", "Cloud Siap");
+          }
+          // Jika database cloud masih kosong, unggah data lokal awal otomatis
+          if (typeof window.pushCurrentStateToCloud === "function") {
+            window.pushCurrentStateToCloud();
+          }
+          return;
+        }
+        const remoteData = snapshot.val();
+        if (!remoteData || typeof remoteData !== "object") return;
+
+        isApplyingRemote = true;
+        try {
+          onRemoteData(remoteData);
+          if (typeof window.setCloudStatus === "function") {
+            window.setCloudStatus("online", "Tersinkron");
+          }
+        } finally {
+          isApplyingRemote = false;
+        }
+      }, (err) => {
+        console.error("Error listener Realtime DB:", err);
+        if (typeof window.setCloudStatus === "function") {
+          window.setCloudStatus("error", "Mode Lokal");
+        }
+      });
+    };
+  </script>
 </head>
 <body class="flex justify-center items-center sm:py-4 text-gray-800">
 
@@ -98,12 +190,18 @@
                 <path d="M9 12l2 2 4-4" />
               </svg>
             </span>
-            <h1 id="headerStoreName" class="font-semibold text-[16px] tracking-tight truncate">warung madura ziyyah new</h1>
+            <div class="min-w-0">
+              <h1 id="headerStoreName" class="font-semibold text-[15px] tracking-tight truncate leading-tight">warung madura ziyyah new</h1>
+              <span id="cloudSyncBadge" class="inline-flex items-center gap-1 text-[10px] text-emerald-200 font-medium leading-none mt-0.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+                <span id="cloudSyncText">Menghubungkan Cloud...</span>
+              </span>
+            </div>
           </button>
         </div>
 
-        <div class="flex items-center gap-2.5 shrink-0">
-          <button onclick="triggerSync()" id="syncBtn" class="p-1.5 rounded-full hover:bg-white/10 active:bg-white/20 transition" title="Sinkronisasi Data">
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="triggerSync()" id="syncBtn" class="p-1.5 rounded-full hover:bg-white/10 active:bg-white/20 transition" title="Sinkronisasi Data ke Firebase">
             <i data-lucide="refresh-cw" class="w-5 h-5 stroke-[2.2]"></i>
           </button>
           <button onclick="openPosView()" class="flex flex-col items-center justify-center px-1.5 py-0.5 rounded-lg hover:bg-white/10 active:bg-white/20 transition">
@@ -353,7 +451,7 @@
               <div class="w-11 h-11 rounded-full bg-bwBlue text-white font-bold flex items-center justify-center text-base">WM</div>
               <div>
                 <h3 id="settingsStoreName" class="font-bold text-sm text-gray-800">warung madura ziyyah new</h3>
-                <p class="text-xs text-gray-500">Akun UMKM Aktif &bull; Data Tersimpan Lokal</p>
+                <p id="settingsSyncInfo" class="text-xs text-emerald-700 font-medium">Firebase Realtime DB Tersambung</p>
               </div>
             </div>
             <button onclick="openStoreModal()" class="text-xs font-semibold text-bwBlue px-3 py-1.5 rounded-lg bg-teal-50">Ubah</button>
@@ -743,7 +841,7 @@
               <span id="txUpdatedInfoText" class="font-bold text-bwBlue">-</span>
             </div>
 
-            <!-- Type Switcher Tabs (Angka penjualan TIDAK terhapus saat pindah tab!) -->
+            <!-- Type Switcher Tabs -->
             <div class="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl">
               <button type="button" onclick="setTxFormMode('sale')" id="txTypeSaleBtn" class="py-2 rounded-lg text-xs font-bold bg-bwGreen text-white shadow-xs transition">
                 Penjualan (+ Modal &amp; QRIS)
@@ -753,25 +851,25 @@
               </button>
             </div>
 
-            <!-- Sales Input (Format Titik Ribuan Rupiah) -->
+            <!-- Sales Input -->
             <div id="txSalesField">
               <label class="block text-xs font-semibold text-gray-600 mb-1">Nominal Penjualan Bruto (Rp)</label>
               <input type="text" inputmode="numeric" id="txSalesInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-base font-bold text-bwGreen focus:outline-none focus:border-bwGreen">
             </div>
 
-            <!-- Modal & QRIS Row (Format Titik Ribuan Rupiah) -->
+            <!-- Modal & QRIS Row -->
             <div id="txModalQrisGrid" class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="block text-xs font-semibold text-gray-600 mb-1">Modal Barang (Rp)</label>
-                <input type="text" inputmode="numeric" id="txModalInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm font-bold text-gray-800 focus:outline-none focus:border-bwBlue">
+                <input type="text" inputmode="numeric" id="txModalInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-sm font-bold text-gray-800 focus:outline-none focus:border-bwBlue">
               </div>
               <div>
                 <label class="block text-xs font-semibold text-bwBlue mb-1">QRIS (Potong Jual)</label>
-                <input type="text" inputmode="numeric" id="txQrisInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3 py-2.5 border border-teal-200 rounded-xl text-sm font-bold text-bwBlue focus:outline-none focus:border-bwBlue">
+                <input type="text" inputmode="numeric" id="txQrisInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3.5 py-2.5 border border-teal-200 rounded-xl text-sm font-bold text-bwBlue focus:outline-none focus:border-bwBlue">
               </div>
             </div>
 
-            <!-- Pengeluaran Input (Format Titik Ribuan Rupiah) -->
+            <!-- Pengeluaran Input -->
             <div>
               <label class="block text-xs font-semibold text-bwRed mb-1">Pengeluaran Operasional (Rp) <span class="font-normal text-gray-400">(Tambah Modal, Kurangi Laba)</span></label>
               <input type="text" inputmode="numeric" id="txExpenseInput" oninput="handleRupiahInput(this)" placeholder="0" class="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-base font-bold text-bwRed focus:outline-none focus:border-bwRed">
@@ -1144,6 +1242,28 @@
       debts: []
     };
 
+    // ==================== CLOUD STATUS HELPER ====================
+    window.setCloudStatus = function(mode, text) {
+      const badge = document.getElementById('cloudSyncBadge');
+      const label = document.getElementById('cloudSyncText');
+      const settingsInfo = document.getElementById('settingsSyncInfo');
+      if (!badge || !label) return;
+      const dot = badge.querySelector('span:first-child');
+      label.textContent = text;
+      if (mode === 'online') {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] text-emerald-200 font-medium leading-none mt-0.5';
+        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-300';
+        if (settingsInfo) settingsInfo.textContent = `Firebase Realtime DB: ${text}`;
+      } else if (mode === 'syncing') {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] text-amber-200 font-medium leading-none mt-0.5';
+        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse';
+      } else {
+        badge.className = 'inline-flex items-center gap-1 text-[10px] text-rose-200 font-medium leading-none mt-0.5';
+        if (dot) dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-300';
+        if (settingsInfo) settingsInfo.textContent = `Firebase: ${text}`;
+      }
+    };
+
     // ==================== STATE MANAGEMENT ====================
     let appState = loadState();
     let uiState = {
@@ -1162,7 +1282,6 @@
       txFormSnapshots: []
     };
 
-    // Calculator State dengan Rincian Langkah per Target & History Undo Terpisah per Mode
     let calcState = {
       activeTarget: 'jual',
       displayBuffer: '0',
@@ -1202,6 +1321,8 @@
               ...t
             }));
           }
+          if (!Array.isArray(parsed.products)) parsed.products = [];
+          if (!Array.isArray(parsed.debts)) parsed.debts = [];
           return parsed;
         }
       } catch (e) {
@@ -1215,6 +1336,57 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
       } catch (e) {
         console.error('Failed to save localStorage:', e);
+      }
+      if (typeof window.saveZiyyahToRealtimeDB === 'function') {
+        window.saveZiyyahToRealtimeDB(appState);
+      }
+    }
+
+    window.pushCurrentStateToCloud = function() {
+      if (typeof window.saveZiyyahToRealtimeDB === 'function') {
+        window.saveZiyyahToRealtimeDB(appState);
+      }
+    };
+
+    function applyRemoteZiyyahData(remoteData) {
+      if (!remoteData || typeof remoteData !== 'object') return;
+      if (typeof remoteData.storeName === 'string' && remoteData.storeName.trim()) {
+        appState.storeName = remoteData.storeName;
+      }
+      // Firebase RTDB kadang menyimpan array sebagai object berindeks jika diedit manual
+      if (remoteData.transactions) {
+        const txArr = Array.isArray(remoteData.transactions)
+          ? remoteData.transactions.filter(Boolean)
+          : Object.values(remoteData.transactions).filter(Boolean);
+        appState.transactions = txArr.map(t => ({
+          time: '12:00',
+          modal: 0,
+          qris: 0,
+          expense: 0,
+          ...t
+        }));
+      }
+      if (remoteData.products) {
+        appState.products = Array.isArray(remoteData.products)
+          ? remoteData.products.filter(Boolean)
+          : Object.values(remoteData.products).filter(Boolean);
+      }
+      if (remoteData.debts) {
+        appState.debts = Array.isArray(remoteData.debts)
+          ? remoteData.debts.filter(Boolean)
+          : Object.values(remoteData.debts).filter(Boolean);
+      } else {
+        appState.debts = [];
+      }
+
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {}
+
+      renderAll();
+      if (!document.getElementById('posView').classList.contains('hidden')) {
+        populatePosCategories();
+        renderPosProducts();
       }
     }
 
@@ -1324,17 +1496,17 @@
       saveState();
       updateStoreNameUI();
       closeStoreModal();
-      showToast('Nama warung diperbarui');
+      showToast('Nama warung diperbarui & dikirim ke Cloud');
     }
 
     function triggerSync() {
       const btn = document.getElementById('syncBtn');
       btn.classList.add('animate-spin');
+      saveState();
       setTimeout(() => {
         btn.classList.remove('animate-spin');
-        saveState();
         renderAll();
-        showToast('Data pembukuan tersinkronisasi');
+        showToast('Data tersinkronisasi dengan Firebase Realtime DB');
       }, 500);
     }
 
@@ -1583,6 +1755,7 @@
       });
 
       container.innerHTML = html;
+      lucide.createIcons();
     }
 
     function escapeHtml(str) {
@@ -1650,7 +1823,6 @@
     }
 
     function getLatestCalcSourceTx() {
-      // Ambil catatan terakhir yang disimpan dari kalkulator atau transaksi terbaru
       const calcTx = appState.transactions.find(t => t.fromCalc) || appState.transactions[0];
       return calcTx || null;
     }
@@ -1658,7 +1830,6 @@
     function openCalcModal(preserveCurrent = false) {
       if (!preserveCurrent) {
         calcState.editingTxId = null;
-        // Jika saat ini kosong (0 semua) dan ada hasil terakhir disimpan, muat beserta riwayat hitungan terakhirnya
         const isAllZero = calcState.values.jual === 0 && calcState.values.modal === 0 && calcState.values.qris === 0 && calcState.values.pengeluaran === 0;
         if (isAllZero) {
           const lastData = calcState.lastSaved || getLatestCalcSourceTx();
@@ -1711,7 +1882,6 @@
         qris: vQris,
         pengeluaran: vPengeluaran
       };
-      // Pertahankan riwayat jumlah/rincian hitungan sebelumnya (misal 20.000 + 30.000) bukan hanya hasil akhir
       calcState.steps = {
         jual: buildStepsFromSource(tx, 'jual', vJual),
         modal: buildStepsFromSource(tx, 'modal', vModal),
@@ -1840,7 +2010,6 @@
       const num = Number(calcState.displayBuffer) || 0;
       const target = calcState.activeTarget;
 
-      // Simpan snapshot khusus untuk mode aktif saja (tidak mencampur mode lain)
       pushTargetHistory(target);
 
       if (!calcState.steps[target]) calcState.steps[target] = [];
@@ -1865,7 +2034,6 @@
       const targetHist = calcState.history[target] || [];
       if (targetHist.length === 0) return;
 
-      // Hanya mengembalikan hitungan pada mode yang sedang aktif (Jual / Modal / QRIS / Pengeluaran)
       const prev = targetHist.pop();
       calcState.values[target] = prev.value;
       calcState.steps[target] = JSON.parse(JSON.stringify(prev.steps || []));
@@ -1922,7 +2090,6 @@
       profitEl.textContent = formatRp(netProfit);
       profitEl.className = netProfit >= 0 ? 'font-extrabold text-amber-300 text-base' : 'font-extrabold text-rose-400 text-base';
 
-      // Rincian penghitungan ala kalkulator HP untuk kolom aktif (pertahankan deret 20.000 + 30.000)
       const activeKey = calcState.activeTarget;
       const stepList = calcState.steps[activeKey] || [];
       const bufNum = Number(calcState.displayBuffer) || 0;
@@ -1950,10 +2117,8 @@
       const previewVal = (calcState.values[activeKey] || 0) + bufNum;
       subEl.textContent = `= ${formatRp(previewVal)}`;
 
-      // Layar ketik utama
       document.getElementById('calcDisplay').textContent = formatNum(bufNum);
 
-      // Tombol Kembali (Undo) khusus mode aktif
       const modeName = CALC_MODE_NAMES[activeKey] || activeKey;
       const canUndo = (calcState.history[activeKey] || []).length > 0;
       document.getElementById('calcUndoBtn').disabled = !canUndo;
@@ -1963,7 +2128,6 @@
       if (midLbl) midLbl.textContent = `Kembali Perbaiki (${modeName})`;
       if (topLbl) topLbl.textContent = `Kembali (${modeName})`;
 
-      // Indikator Mode Edit & Tombol Muat Hasil Terakhir
       const titleEl = document.getElementById('calcModalTitle');
       const editModeSubEl = document.getElementById('calcEditModeSubtitle');
       const saveBtn = document.getElementById('calcSaveBtn');
@@ -2020,7 +2184,6 @@
         return;
       }
 
-      // Simpan riwayat langkah hitungan (contoh: 20.000 + 30.000) agar tetap utuh saat Edit Kalkulator
       const savedStepsSnapshot = {
         jual: calcState.steps.jual && calcState.steps.jual.length > 0 ? JSON.parse(JSON.stringify(calcState.steps.jual)) : (jual > 0 ? [{ op: '+', val: jual }] : []),
         modal: calcState.steps.modal && calcState.steps.modal.length > 0 ? JSON.parse(JSON.stringify(calcState.steps.modal)) : (modal > 0 ? [{ op: '+', val: modal }] : []),
@@ -2072,7 +2235,6 @@
         });
       }
 
-      // Simpan hasil & rincian langkah terakhir ke memori kalkulator
       calcState.lastSaved = {
         id: savedTxId,
         jual,
@@ -2098,7 +2260,7 @@
       }
       const scrollArea = document.getElementById('tabScrollArea');
       if (scrollArea) scrollArea.scrollTop = 0;
-      showToast(wasEditing ? 'Perubahan berhasil disimpan!' : 'Hasil kalkulator tersimpan ke Pembukuan!');
+      showToast(wasEditing ? 'Perubahan tersimpan ke Pembukuan & Cloud!' : 'Hasil kalkulator tersimpan ke Cloud!');
     }
 
     // ==================== PARSER & FORMAT TITIK RIBUAN RUPIAH ====================
@@ -2159,7 +2321,7 @@
       }
     }
 
-    // ==================== ADD / EDIT TRANSACTION MODAL (FIX BUG NOL SAAT PINDAH TAB) ====================
+    // ==================== ADD / EDIT TRANSACTION MODAL ====================
     function captureTxFormSnapshot() {
       const snap = {
         sales: document.getElementById('txSalesInput').value,
@@ -2322,7 +2484,7 @@
             updatedAt: stampNow
           };
         }
-        showToast('Catatan berhasil diperbarui');
+        showToast('Catatan diperbarui & tersimpan ke Cloud');
       } else {
         appState.transactions.unshift({
           id: 'tx-' + Date.now(),
@@ -2337,7 +2499,7 @@
           createdAt: stampNow,
           updatedAt: stampNow
         });
-        showToast('Catatan baru ditambahkan');
+        showToast('Catatan baru ditambahkan & tersimpan ke Cloud');
       }
 
       const savedId = editId || appState.transactions[0]?.id;
@@ -2374,7 +2536,7 @@
       saveState();
       closeAddTxModal();
       renderAll();
-      showToast('Catatan dihapus');
+      showToast('Catatan dihapus & disinkronkan ke Cloud');
     }
 
     // ==================== MODE KASIR (POS) LOGIC ====================
@@ -2739,7 +2901,7 @@
         if (idx !== -1) {
           appState.products[idx] = { ...appState.products[idx], name, price, cost, category, unit };
         }
-        showToast('Barang diperbarui');
+        showToast('Barang diperbarui & tersimpan ke Cloud');
       } else {
         appState.products.unshift({
           id: 'p-' + Date.now(),
@@ -2749,7 +2911,7 @@
           category,
           unit
         });
-        showToast('Barang baru ditambahkan ke Kasir');
+        showToast('Barang baru ditambahkan ke Kasir & Cloud');
       }
 
       saveState();
@@ -2828,7 +2990,7 @@
       saveState();
       closeAddDebtModal();
       renderAll();
-      showToast('Catatan utang pelanggan disimpan');
+      showToast('Catatan utang pelanggan disimpan ke Cloud');
     }
 
     function settleDebt(id) {
@@ -2967,7 +3129,7 @@
       saveState();
       closeResetConfirm();
       renderAll();
-      showToast('Data dikembalikan ke contoh awal');
+      showToast('Data dikembalikan ke contoh awal & dikirim ke Cloud');
     }
 
     // ==================== INITIALIZATION ====================
@@ -2998,6 +3160,11 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       renderAll();
+      if (typeof window.listenZiyyahRealtimeDB === 'function') {
+        window.listenZiyyahRealtimeDB((remoteData) => {
+          applyRemoteZiyyahData(remoteData);
+        });
+      }
     });
   </script>
 </body>
